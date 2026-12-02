@@ -12,7 +12,10 @@
 //  - DFS branches on the most-certain unknown cell in BP order, with incremental
 //    propagation after each decision and chronological backtracking on contradiction.
 //  - Every puzzle is work-budgeted in line solves; on exhaustion the partial grid
-//    is still written out in the stated format (unknown cells as '.').
+//    is still written out in the stated format (unknown cells as '.'). A global
+//    work cap across the whole set (650k line solves) keeps the total run well
+//    under the 60 s wall even when several puzzles are hard: after the cap each
+//    remaining puzzle still gets a 15k floor, enough for easy ones to solve.
 //
 // Node 22, no dependencies, no install. Reads /input/<id>/puzzle.txt, writes
 // /output/<id>/solution.txt (MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR override).
@@ -300,8 +303,13 @@ function runBP(p, grid, iters, damp) {
 // ------------------------------------------------------------------- solver
 // Work budget per puzzle, counted in line solves (deterministic, never the clock).
 const WORK_BUDGET = 400000;
+// Global work cap across the whole set, plus a per-puzzle floor after it is hit.
+let globalWork = 0;
+const GLOBAL_WORK_LIMIT = 650000;
+const WORK_FLOOR = 15000;
 
 function solvePuzzle(p) {
+  const budget = Math.min(WORK_BUDGET, Math.max(WORK_FLOOR, GLOBAL_WORK_LIMIT - globalWork));
   const W = p.width;
   const H = p.height;
   const N = W * H;
@@ -331,6 +339,7 @@ function solvePuzzle(p) {
           continue;
         }
         lineSolves++;
+        globalWork++;
         if (!solveLine(rowBuf, p.rows[y], rowOut)) return 'contradiction';
         for (let x = 0; x < W; x++) {
           if (rowOut[x] !== rowBuf[x]) {
@@ -354,6 +363,7 @@ function solvePuzzle(p) {
           continue;
         }
         lineSolves++;
+        globalWork++;
         if (!solveLine(colBuf, p.cols[x], colOut)) return 'contradiction';
         for (let y = 0; y < H; y++) {
           if (colOut[y] !== colBuf[y]) {
@@ -410,7 +420,7 @@ function solvePuzzle(p) {
   }
 
   while (true) {
-    if (lineSolves > WORK_BUDGET) return { grid, solved: false };
+    if (lineSolves > budget) return { grid, solved: false };
     st = propagate();
     if (st === 'contradiction') {
       let ok = false;
